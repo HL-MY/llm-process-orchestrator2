@@ -12,18 +12,14 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.stream.Collectors;
 
-/**
- * @author hull
- * @since 2025/9/17 11:35
- */
-@Service // 声明这是一个服务类
+@Service
 public class LLMServiceImpl implements LLMService {
 
     private final CloseableHttpClient httpClient;
     private final ObjectMapper objectMapper;
 
-    // 从 application.properties 文件中注入配置值
     @Value("${llm.api.url}")
     private String apiUrl;
 
@@ -33,7 +29,17 @@ public class LLMServiceImpl implements LLMService {
     @Value("${llm.model.name}")
     private String modelName;
 
-    // 构造函数注入依赖
+    // 新增：temperature 参数，默认值为 0.7
+    @Value("${llm.api.temperature:0.7}")
+    private float temperature;
+
+    @Value("${llm.api.top_p:1.0}") // 将 top_p 默认值改为 1.0，以便优先使用 temperature
+    private float topP;
+
+    @Value("${llm.api.stop:}")
+    private List<String> stop;
+
+
     public LLMServiceImpl(CloseableHttpClient httpClient, ObjectMapper objectMapper) {
         this.httpClient = httpClient;
         this.objectMapper = objectMapper;
@@ -43,52 +49,77 @@ public class LLMServiceImpl implements LLMService {
     public String callChatAPI(String persona, String userPrompt) throws IOException {
         HttpPost httpPost = new HttpPost(apiUrl);
 
-        // 设置请求头
         httpPost.setHeader("Authorization", "Bearer " + apiKey);
         httpPost.setHeader("Content-Type", "application/json");
 
-        // 构建请求体 JSON
-        String jsonBody = "{"
-                + "\"model\": \"" + modelName + "\","
-                + "\"messages\": ["
-                + "  { \"role\": \"system\", \"content\": \"" + escapeJson(persona) + "\" },"
-                + "  { \"role\": \"user\", \"content\": \"" + escapeJson(userPrompt) + "\" }"
-                + "],"
-                + "\"stream\": false"
-                + "}";
+        // --- 最终的智能请求体构建逻辑 ---
+        StringBuilder jsonBodyBuilder = new StringBuilder();
+        jsonBodyBuilder.append("{")
+                .append("\"model\": \"").append(modelName).append("\",")
+                .append("\"messages\": [")
+                .append("  { \"role\": \"system\", \"content\": \"").append(escapeJson(persona)).append("\" },")
+                .append("  { \"role\": \"user\", \"content\": \"").append(escapeJson(userPrompt)).append("\" }")
+                .append("],")
+                .append("\"stream\": false,")
+                // 添加 temperature 参数
+                .append("\"temperature\": ").append(temperature).append(",")
+                // 添加 top_p 参数
+                .append("\"top_p\": ").append(topP);
+
+        // 如果配置了 stop 参数，则添加到请求体中
+        if (stop != null && !stop.isEmpty() && !(stop.size() == 1 && stop.get(0).isEmpty())) {
+            String stopJsonArray = stop.stream()
+                    .map(s -> "\"" + escapeJson(s) + "\"")
+                    .collect(Collectors.joining(", "));
+            jsonBodyBuilder.append(", \"stop\": [").append(stopJsonArray).append("]");
+        }
+
+        // 根据模型名称判断是否需要添加特殊参数
+        if ("qwen3-30b-a3b".equals(modelName)) {
+            System.out.println("检测到特殊模型 '" + modelName + "'，正在使用豆包API兼容模式...");
+            jsonBodyBuilder.append(",\"enable_thinking\": false");
+        } else {
+            System.out.println("正在使用标准模式调用模型 '" + modelName + "'...");
+        }
+
+        jsonBodyBuilder.append("}");
+
+        String jsonBody = jsonBodyBuilder.toString();
 
         httpPost.setEntity(new StringEntity(jsonBody, StandardCharsets.UTF_8));
 
-        // 执行请求并解析响应
         return httpClient.execute(httpPost, response -> {
             int statusCode = response.getCode();
             if (statusCode != 200) {
                 String errorBody = new String(response.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8);
+                System.err.println("API请求失败！");
+                System.err.println("状态码: " + statusCode);
+                System.err.println("发送的请求体: " + jsonBody);
+                System.err.println("收到的错误响应: " + errorBody);
                 throw new IOException("API请求失败，状态码: " + statusCode + ", 错误信息: " + errorBody);
             }
             JsonNode rootNode = objectMapper.readTree(response.getEntity().getContent());
-            // 根据不同模型的返回结构，可能需要调整这里的路径
             return rootNode.path("choices").path(0).path("message").path("content").asText("未能解析出有效回复");
         });
     }
 
     @Override
-    public String buildPersona(List<String> unfinishedProcesses) {
-        if (unfinishedProcesses.isEmpty()) {
+    public String buildPersona(String personaTemplate, List<String> unfinishedProcesses) {
+        if (unfinishedProcesses == null || unfinishedProcesses.isEmpty()) {
             return "你是一个任务助手，所有流程都已完成。";
         }
         String unfinishedStr = String.join("、", unfinishedProcesses);
-        return String.format(
-                "你是一个项目流程助手。你的任务是根据用户的指令推进流程。当前还剩下以下流程未完成：%s。" +
-                        "当你完成某个流程后，你的回答必须包含'我已完成流程[流程名]'这个短语，例如：'好的，我已完成流程数据清洗'。",
-                unfinishedStr
-        );
+        return personaTemplate.replace("{tasks}", unfinishedStr);
     }
 
-    // 一个简单的工具方法，用于转义 JSON 字符串中的特殊字符
     private String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
         return value.replace("\\", "\\\\")
                 .replace("\"", "\\\"")
+                .replace("\b", "\\b")
+                .replace("\f", "\\f")
                 .replace("\n", "\\n")
                 .replace("\r", "\\r")
                 .replace("\t", "\\t");

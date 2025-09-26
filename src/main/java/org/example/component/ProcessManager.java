@@ -1,17 +1,14 @@
 package org.example.component;
 
+import org.example.service.WorkflowStateService;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
+import javax.annotation.PostConstruct;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-/**
- * @author hull
- * @since 2025/9/17 11:34
- */
 @Component
 public class ProcessManager {
 
@@ -20,12 +17,24 @@ public class ProcessManager {
     }
 
     private final Map<String, Status> processStatus = new ConcurrentHashMap<>();
-    // 你可以在这里定义你的流程
-    private final List<String> allProcesses = Arrays.asList("数据清洗", "模型训练", "参数调优", "部署上线");
+    private final WorkflowStateService workflowStateService;
 
-    public ProcessManager() {
-        // 初始化所有流程为待办状态
-        allProcesses.forEach(p -> processStatus.put(p, Status.PENDING));
+    public ProcessManager(WorkflowStateService workflowStateService) {
+        this.workflowStateService = workflowStateService;
+    }
+
+    @PostConstruct
+    public void init() {
+        // 使用来自状态服务的初始流程列表
+        updateProcesses(workflowStateService.getCurrentProcesses());
+    }
+
+    public void updateProcesses(List<String> newProcesses) {
+        processStatus.clear();
+        if (newProcesses != null) {
+            newProcesses.forEach(p -> processStatus.put(p, Status.PENDING));
+        }
+        System.out.println("ProcessManager 已更新流程: " + newProcesses);
     }
 
     public void completeProcess(String processName) {
@@ -44,15 +53,12 @@ public class ProcessManager {
                 .collect(Collectors.toList());
     }
 
-    public void printStatus() {
-        System.out.println("\n========== 当前流程状态 ==========");
-        processStatus.forEach((process, status) ->
-                System.out.println("  流程: " + String.format("%-6s", process) + " | 状态: " + status)
-        );
-        System.out.println("=================================\n");
+    public List<String> getAllProcesses() {
+        return workflowStateService.getCurrentProcesses();
     }
 
-    public List<String> getAllProcesses() {
-        return allProcesses;
+    public void reset() {
+        updateProcesses(workflowStateService.getCurrentProcesses());
+        System.out.println("🔄 所有流程状态已重置。");
     }
 }

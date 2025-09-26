@@ -19,9 +19,10 @@ public interface LLMService {
     String callChatAPI(String persona, String userPrompt) throws IOException;
 
     /**
-     * 根据未完成的流程列表，构建动态人设
+     * 根据自定义模板和未完成的流程列表，构建动态人设
+     * @param personaTemplate 用户定义的人设模板，应包含 {tasks} 占位符
      * @param unfinishedProcesses 未完成的流程列表
      * @return 构建好的人设字符串
      */
-    String buildPersona(List<String> unfinishedProcesses);
+    String buildPersona(String personaTemplate, List<String> unfinishedProcesses);
 }

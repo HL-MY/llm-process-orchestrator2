@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>LLM 流程编排器</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="container">
+
+    <div class="preview-pane">
+        <div class="status-panel">
+            <div class="panel-header">
+                <h2>流程状态</h2>
+                <button id="reset-btn" title="重置所有流程和对话">重置</button>
+            </div>
+            <ul id="process-status-list">
+                <li th:each="entry : ${initialState.processStatus}">
+                    <span th:class="${entry.value == 'COMPLETED' ? 'status-completed' : 'status-pending'}"></span>
+                    <span th:text="${entry.key}"></span>
+                </li>
+            </ul>
+        </div>
+
+        <div class="persona-panel">
+            <h2>当前人设 (预览)</h2>
+            <p id="persona-display" th:text="${initialState.persona}"></p>
+        </div>
+    </div>
+
+    <div class="chat-pane">
+        <div class="chat-window" id="chat-window">
+            <div class="message bot-message">
+                <p>你好！请在右侧配置工作流，然后点击“应用配置”开始。</p>
+            </div>
+        </div>
+        <div class="chat-input-area">
+            <textarea id="user-input" placeholder="输入你的指令..." rows="3"></textarea>
+            <button id="send-btn">发送</button>
+        </div>
+    </div>
+
+    <div class="config-pane">
+        <div class="config-panel">
+            <h2>工作流配置</h2>
+            <label for="processes-input">流程步骤 (每行一个)</label>
+            <textarea id="processes-input" rows="5">数据清洗&#13;&#10;模型训练&#13;&#10;参数调优&#13;&#10;部署上线</textarea>
+
+            <label for="persona-template-input">人设模板 (用 {tasks} 代表任务列表)</label>
+            <textarea id="persona-template-input" rows="8" th:text="${initialState.getRawPersonaTemplate()}"></textarea>
+
+            <button id="save-config-btn">应用配置并清空对话</button>
+        </div>
+    </div>
+
+</div>
+
+<script src="/js/script.js"></script>
+</body>
+</html>
